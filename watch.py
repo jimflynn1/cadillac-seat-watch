@@ -5,8 +5,9 @@ import json, os, time, urllib.request, urllib.parse, datetime
 FEED = "https://api.trackhero.com/api/guest/events/feed/16/"
 BOOK = "https://racespringmountain.trackhero.com/racespringmountain/book-reservation?"
 STATE = "state.json"
-TOPIC = os.environ["NTFY_TOPIC"]
-EMAIL = os.environ.get("ALERT_EMAIL", "")
+TOPIC = os.environ.get("NTFY_TOPIC") or "blackwing-seats-6377f6519290"
+EMAIL = ""
+ALERTED = []
 LOOP_SECONDS = int(os.environ.get("LOOP_SECONDS", "270"))
 INTERVAL = 45
 
@@ -35,6 +36,7 @@ def notify(title, body, url, priority="urgent"):
     req = urllib.request.Request(f"https://ntfy.sh/{TOPIC}", data=body.encode(), headers=headers)
     urllib.request.urlopen(req, timeout=30).read()
     print("ALERT:", title)
+    ALERTED.append(title)
 
 def load():
     try:
@@ -84,3 +86,6 @@ if __name__ == "__main__":
                priority="high")
     else:
         main()
+    if ALERTED:
+        # A failed run makes GitHub email the account owner: the backup email alert.
+        raise SystemExit("SEAT ALERT: " + " | ".join(ALERTED))
