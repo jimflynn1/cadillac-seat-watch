@@ -28,15 +28,42 @@ def seats(e):
 def link(e):
     return BOOK + urllib.parse.urlencode({"slot_id": e["data_shift_id"], "event_id": e["id"], "team_id": 16})
 
+def open_issue(title, body, url):
+    """Backup email: GitHub emails the owner when the bot assigns and @mentions him in an issue.
+    (Failed-run emails go only to whoever started the run, and the bot starts its own runs.)"""
+    repo, token = os.environ.get("GITHUB_REPOSITORY"), os.environ.get("GH_TOKEN")
+    if not (repo and token):
+        raise RuntimeError("no GitHub token for backup email")
+    owner = repo.split("/")[0]
+    data = json.dumps({"title": title, "assignees": [owner],
+                       "body": f"@{owner} {body}\n\n[Book now]({url})"}).encode()
+    req = urllib.request.Request(f"https://api.github.com/repos/{repo}/issues", data=data,
+                                 headers={"Authorization": f"Bearer {token}",
+                                          "Accept": "application/vnd.github+json"})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        print("BACKUP EMAIL ISSUE:", json.load(resp)["html_url"])
+
 def notify(title, body, url, priority="urgent"):
+    """Send push and backup email independently; raise (so it is retried) only if both fail."""
+    sent = 0
+    for send in (lambda: push(title, body, url, priority), lambda: open_issue(title, body, url)):
+        try:
+            send(); sent += 1
+        except Exception as ex:
+            print("alert channel failed:", ex)
+    if not sent:
+        raise RuntimeError("no alert channel worked for: " + title)
+    print("ALERT:", title)
+    ALERTED.append(title)
+
+def push(title, body, url, priority):
     headers = {"Title": title, "Priority": priority, "Tags": "racing_car", "Click": url,
                "Actions": f"view, Book now, {url}"}
     if EMAIL:
         headers["Email"] = EMAIL
     req = urllib.request.Request(f"https://ntfy.sh/{TOPIC}", data=body.encode(), headers=headers)
     urllib.request.urlopen(req, timeout=30).read()
-    print("ALERT:", title)
-    ALERTED.append(title)
+    print("PUSH SENT:", title)
 
 def load():
     try:
@@ -86,6 +113,6 @@ if __name__ == "__main__":
                priority="high")
     else:
         main()
-    if ALERTED:
-        # A failed run makes GitHub email the account owner: the backup email alert.
+    if ALERTED and not os.environ.get("TEST_ALERT"):
+        # Mark the run as failed so seat alerts stand out in the run list.
         raise SystemExit("SEAT ALERT: " + " | ".join(ALERTED))
